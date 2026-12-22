@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>دردشة فورية</title>
+  <style>
+    :root {
+      --bg: #eef2f6;
+      --panel: #ffffff;
+      --accent: #0f766e;
+      --accent-soft: #d1fae5;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); height: 100dvh; display: flex; justify-content: center; }
+    .app { width: 100%; max-width: 920px; height: 100dvh; background: var(--panel); display: grid; grid-template-columns: 270px 1fr; border-inline: 1px solid var(--border); }
+    .sidebar { border-inline-end: 1px solid var(--border); display: flex; flex-direction: column; }
+    .side-head { padding: 14px; font-weight: 700; border-bottom: 1px solid var(--border); background: #f8fafc; }
+    .rooms { padding: 8px; display: flex; flex-direction: column; gap: 6px; overflow: auto; }
+    .room { padding: 10px 12px; border-radius: 10px; border: 1px solid transparent; background: none; text-align: right; cursor: pointer; font-size: 14px; }
+    .room.active { background: var(--accent-soft); border-color: #99f6e4; font-weight: 600; color: var(--accent); }
+    .chat { display: flex; flex-direction: column; min-height: 0; }
+    .chat-head { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .messages { flex: 1; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: #f8fafc; }
+    .msg { max-width: 78%; padding: 10px 13px; border-radius: 14px; font-size: 14px; line-height: 1.5; word-break: break-word; }
+    .msg.me { align-self: flex-start; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+    .msg.bot { align-self: flex-end; background: #fff; border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+    .meta { font-size: 11px; opacity: 0.75; margin-top: 4px; }
+    .composer { padding: 10px; border-top: 1px solid var(--border); display: flex; gap: 8px; background: #fff; }
+    .composer input { flex: 1; padding: 11px 14px; border: 1px solid var(--border); border-radius: 999px; font-size: 14px; outline: none; }
+    .composer button { padding: 0 18px; border: none; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+    @media (max-width: 700px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+      .sidebar { border-inline-end: none; border-bottom: 1px solid var(--border); }
+      .rooms { flex-direction: row; overflow-x: auto; }
+      .room { white-space: nowrap; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="side-head">المحادثات</div>
+      <div class="rooms" id="rooms"></div>
+    </aside>
+    <main class="chat">
+      <div class="chat-head">
+        <strong id="roomTitle">عام</strong>
+        <button id="clearBtn" style="background:none;border:1px solid var(--border);padding:5px 10px;border-radius:8px;cursor:pointer;font-size:12px;">مسح</button>
+      </div>
+      <div class="messages" id="messages"></div>
+      <form class="composer" id="form">
+        <input id="input" type="text" placeholder="اكتب رسالتك..." autocomplete="off" required />
+        <button type="submit">إرسال</button>
+      </form>
+    </main>
+  </div>
+  <script>
+    const ROOMS = ["عام", "الأصدقاء", "الدعم"];
+    const STORAGE_KEY = "chat_demo_v1";
+    let currentRoom = ROOMS[0];
+    let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || {
+      "عام": [{ sender: "bot", text: "أهلاً بك! هذه نسخة تجريبية محفوظة على جهازك.", time: now() }],
+      "الأصدقاء": [],
+      "الدعم": []
+    };
+
+    const roomsEl = document.getElementById("rooms");
+    const messagesEl = document.getElementById("messages");
+    const titleEl = document.getElementById("roomTitle");
+    const formEl = document.getElementById("form");
+    const inputEl = document.getElementById("input");
+
+    function now() {
+      return new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+    }
+    function save() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+    function renderRooms() {
+      roomsEl.innerHTML = "";
+      ROOMS.forEach((r) => {
+        const btn = document.createElement("button");
+        btn.className = "room" + (r === currentRoom ? " active" : "");
+        btn.textContent = r;
+        btn.onclick = () => { currentRoom = r; renderRooms(); renderMessages(); };
+        roomsEl.appendChild(btn);
+      });
+    }
+    function renderMessages() {
+      titleEl.textContent = currentRoom;
+      const list = state[currentRoom] || [];
+      messagesEl.innerHTML = list.map((m) =>
+        `<div class="msg ${m.sender}"><div>${escapeHtml(m.text)}</div><div class="meta">${m.time}</div></div>`
+      ).join("");
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+
+    formEl.onsubmit = (e) => {
+      e.preventDefault();
+      const text = inputEl.value.trim();
+      if (!text) return;
+      state[currentRoom].push({ sender: "me", text, time: now() });
+      inputEl.value = "";
+      save();
+      renderMessages();
+
+      setTimeout(() => {
+        state[currentRoom].push({ sender: "bot", text: "تم استلام رسالتك: " + text, time: now() });
+        save();
+        renderMessages();
+      }, 600);
+    };
+
+    document.getElementById("clearBtn").onclick = () => {
+      state[currentRoom] = [];
+      save();
+      renderMessages();
+    };
+
+    renderRooms();
+    renderMessages();
+  </script>
+</body>
+</html>
